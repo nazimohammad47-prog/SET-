@@ -144,6 +144,28 @@ const oldEdit=edit;
 edit=function(id){oldEdit(id);if(id)$('dlg').insertAdjacentHTML('afterbegin',`<button class="p w" data-a="stockIn" data-id="${esc(id)}">+ ورود کالا</button>`)};
 const oldMore=pages.more[1];
 pages.more[1]=()=>{const m={};db.sales.forEach(s=>{const n=(s.customer||'').trim();if(n){const o=m[n]||(m[n]={t:0,i:new Set()});o.t+=s.total;o.i.add(s.invoice_no)}});return oldMore()+'<h3>مشتریان</h3>'+(Object.entries(m).sort((a,b)=>b[1].t-a[1].t).map(([n,o])=>{const d=[...o.i].reduce((a,i)=>a+owed(i),0);return`<div class="card" data-a="cust" data-id="${esc(n)}"><b>${esc(n)}</b><br><small>${fa(o.i.size)} فاکتور، ${money(o.t)}${d>=1?'، بدهی '+money(d):''}</small></div>`}).join('')||empty('هنوز مشتری ثبت نشده.'))};
+/* --- انتشار در سایت --- */
+const SITE_REPO='SET-';
+const nk=s=>String(s||'').replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim();
+function mergeSite(site){const g=new Map();db.products.forEach(p=>{const k=nk(p.name);if(!g.has(k))g.set(k,[]);g.get(k).push(p)});
+let added=0,changed=0;const out=site.map(s=>({...s})),fresh=[];
+g.forEach((a,k)=>{const stock=a.filter(p=>p.qty>0),sizes=[...new Set(stock.flatMap(p=>String(p.size||'').split(/[,،]/).map(x=>x.trim()).filter(Boolean)))].join('،'),price=(stock[0]||a[0]).sell_price,imgs=[...new Set(a.map(p=>p.image_data).filter(Boolean))],hits=out.filter(s=>nk(s.name)===k);
+if(hits.length)hits.forEach(s=>{changed++;s.price=price;if(s.old<=price)s.old=0;s.sold=!stock.length;if(a.some(p=>p.size))s.size=sizes;if(!s.image&&!(s.images&&s.images.length)&&imgs.length){s.images=imgs;s.image=imgs[0]}});
+else if(stock.length&&price>0){added++;fresh.push({name:a[0].name,price,old:0,size:sizes,category:a[0].category||'سایر',desc:'',images:imgs,image:imgs[0]||''})}});
+return{list:[...fresh,...out],added,changed}}
+const token=()=>{try{return JSON.parse(localStorage.getItem('set_token'))||''}catch(e){return''}};
+async function publish(){const t=token();if(!t)return alert('اول «کلید انتشار» را تنظیم کنید.');
+const base=`https://api.github.com/repos/${location.hostname.split('.')[0]}/${SITE_REPO}/`,h=a=>({Authorization:'Bearer '+t,Accept:a});
+try{const g=await fetch(base+'contents/products.json',{headers:h('application/vnd.github.object+json'),cache:'no-store'});if(!g.ok)throw g.status;const sha=(await g.json()).sha;
+const b=await fetch(base+'git/blobs/'+sha,{headers:h('application/vnd.github.raw+json'),cache:'no-store'});if(!b.ok)throw b.status;const site=await b.json();if(!Array.isArray(site))throw 'فایل نامعتبر';
+const m=mergeSite(site);if(!confirm(`کالای جدید: ${fa(m.added)}\nبه‌روزرسانی: ${fa(m.changed)}\nمنتشر شود؟`))return;
+const bytes=new TextEncoder().encode(JSON.stringify(m.list));let bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
+const r=await fetch(base+'contents/products.json',{method:'PUT',headers:h('application/vnd.github+json'),body:JSON.stringify({message:'update products from inventory',content:btoa(bin),sha})});if(!r.ok)throw r.status;
+try{if(localStorage.getItem('set_admin'))localStorage.setItem('set_admin',JSON.stringify(m.list))}catch(e){}
+alert('✅ منتشر شد. چند دقیقه دیگر در سایت دیده می‌شود.')}catch(e){alert('❌ منتشر نشد ('+e+'). کلید و اینترنت را بررسی کنید.')}}
+Object.assign(acts,{publish:()=>{publish();return false},setKey:()=>{const v=prompt('کلید GitHub را بچسبانید (خالی = پاک شود):');if(v!==null){try{localStorage.setItem('set_token',JSON.stringify(v.trim()));alert(v.trim()?'کلید ذخیره شد.':'کلید پاک شد.')}catch(e){alert('ذخیره نشد.')}}return false}});
+const prevProducts=pages.products[1];
+pages.products[1]=()=>'<button class="p w" data-a="publish" style="margin-bottom:8px">🚀 انتشار در سایت</button><button class="w" data-a="setKey" style="margin-bottom:8px">🔑 کلید انتشار</button>'+prevProducts();
 render();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 </script></body></html>
