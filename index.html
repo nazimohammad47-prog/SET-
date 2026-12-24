@@ -108,6 +108,42 @@ if(t.id==='photo'&&f){const i=new Image();i.onload=()=>{const c=document.createE
 if(t.id==='restore'&&f)f.text().then(x=>{const d=JSON.parse(x).db;if(![d.products,d.sales,d.expenses].every(Array.isArray))throw 0;if(confirm('اطلاعات فعلی جایگزین شود؟')){db=d;cart=[];save();render()}}).catch(()=>alert('فایل معتبر نیست.'))});
 $('theme').onclick=()=>{const d=document.body.classList.toggle('dark');document.documentElement.classList.toggle('dark',d);try{localStorage.setItem('set_dark',d?1:'')}catch(e){}};
 try{if(localStorage.getItem('set_dark'))$('theme').click()}catch(e){}
+/* --- افزوده‌ها --- */
+let rows=[],inv='';
+const PROMPT='از عکس این فاکتور همه اقلام را بخوان. برای هر کالا فقط یک خط بنویس به این شکل، بدون هیچ توضیح دیگر:\nنام | تعداد | قیمت خرید واحد به تومان | قیمت فروش | رنگ | سایز | دسته\nهر مورد که در فاکتور نیست خالی بماند. اعداد بدون جداکننده. اگر چیزی ناخوانا است حدس نزن و خالی بگذار.';
+const newCode=()=>'SET-'+uid().slice(-6).toUpperCase();
+function logEntry(p,qty,price){(db.entries=db.entries||[]).unshift({id:uid(),date:new Date().toISOString(),product_id:p.id,name:p.name,qty,buy_price:price})}
+function show(h){$('dlg').innerHTML=h+'<button class="w" data-a="close">بستن</button>';if(!$('dlg').open)$('dlg').showModal()}
+const F=[['name','نام'],['qty','تعداد'],['buy_price','قیمت خرید'],['sell_price','قیمت فروش'],['color','رنگ'],['size','سایز'],['category','دسته']];
+function bulk(){show(`<h3>ورود گروهی از فاکتور</h3><label>۱. عکس فاکتور</label><input id="inv" type="file" accept="image/*">${inv?`<a href="${inv}" target="_blank"></a><img src="${inv}" style="width:100%;height:auto">`:''}<label>۲. دستور را کپی کنید و با عکس فاکتور به هوش مصنوعی بدهید</label><button class="w" data-a="copyPrompt">کپی دستور</button><label>۳. جواب را اینجا بچسبانید</label><textarea id="paste" rows="5" style="width:100%;font:inherit"></textarea><button class="p w" data-a="parse">خواندن اقلام</button><button class="w" data-a="addRow">+ ردیف دستی</button>${rows.length?`<label>درصد سود (برای قیمت‌های فروش خالی)</label><input id="pct" inputmode="numeric"><button class="w" data-a="markup">محاسبه قیمت فروش</button>`:''}${rows.map((r,i)=>`<div class="card"><b>ردیف ${fa(i+1)}</b>${F.map(([k,t])=>`<label>${t}</label><input data-r="${i}" data-k="${k}" value="${esc(r[k])}">`).join('')}<label>عکس کالا ${r.img?'✅':''}</label><input type="file" accept="image/*" data-r="${i}" data-k="img">${r.img?`<img src="${r.img}" alt="">`:''}<button class="w bad" data-a="delRow" data-i="${i}">حذف ردیف</button></div>`).join('')}${rows.length?`<button class="p w" data-a="commit">ثبت همه (${fa(rows.length)} کالا)</button>`:''}`)}
+function redraw(){const y=$('dlg').scrollTop;bulk();$('dlg').scrollTop=y}
+function shrink(f,max,done){const i=new Image();i.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,max/Math.max(i.width,i.height));c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);done(c.toDataURL('image/jpeg',.65))};i.src=URL.createObjectURL(f)}
+document.addEventListener('input',e=>{const d=e.target.dataset;if(d.r!==undefined&&d.k!=='img')rows[d.r][d.k]=e.target.value});
+document.addEventListener('change',e=>{const t=e.target,f=t.files&&t.files[0];if(!f)return;if(t.id==='inv'){if(inv)URL.revokeObjectURL(inv);inv=URL.createObjectURL(f);redraw()}else if(t.dataset.k==='img')shrink(f,320,u=>{rows[t.dataset.r].img=u;redraw()})});
+Object.assign(acts,{
+bulk:()=>{bulk();return false},
+copyPrompt:()=>{navigator.clipboard.writeText(PROMPT).then(()=>alert('کپی شد.'),()=>{$('paste').value=PROMPT;alert('متن داخل کادر را دستی کپی کنید و بعد پاک کنید.')});return false},
+parse:()=>{const n=$('paste').value.split('\n').map(l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim())).filter(a=>a.length>1&&a[0]&&a[0]!=='نام'&&!/^:?-+/.test(a[0]));if(!n.length)alert('خطی پیدا نشد. هر کالا باید با | جدا شده باشد.');n.forEach(a=>rows.push(Object.fromEntries(F.map(([k],i)=>[k,a[i]||'']))));redraw();return false},
+addRow:()=>{rows.push(Object.fromEntries(F.map(([k])=>[k,''])));redraw();return false},
+delRow:(id,i)=>{rows.splice(i,1);redraw();return false},
+markup:()=>{const p=num($('pct').value);if(!(p>0))return alert('درصد را وارد کنید.')||false;rows.forEach(r=>{const b=num(r.buy_price);if(!num(r.sell_price)&&b>0)r.sell_price=String(Math.round(b*(1+p/100)/1000)*1000)});redraw();return false},
+commit:()=>{const bad=rows.findIndex(r=>!r.name.trim()||!(num(r.qty)>0)||!(num(r.buy_price)>=0)||!r.buy_price||!(num(r.sell_price)>0));if(bad>=0)return alert('ردیف '+fa(bad+1)+': نام، تعداد و قیمت خرید و فروش را کامل کنید.')||false;
+const old=JSON.stringify(db);rows.forEach(r=>{const o={name:r.name.trim(),color:r.color.trim(),size:r.size.trim(),category:r.category.trim()},qty=num(r.qty),buy=num(r.buy_price);let p=db.products.find(x=>x.name===o.name&&(x.color||'')===o.color&&(x.size||'')===o.size);
+if(p){p.qty+=qty;p.buy_price=buy;p.sell_price=num(r.sell_price);if(r.img)p.image_data=r.img}else{p={id:uid(),code:newCode(),...o,qty,min_stock:3,buy_price:buy,sell_price:num(r.sell_price),image_data:r.img||''};db.products.unshift(p)}logEntry(p,qty,buy)});
+if(!save()){db=JSON.parse(old);return false}alert(fa(rows.length)+' کالا ثبت شد.');rows=[];cart=[];$('dlg').close()},
+stockIn:id=>{const p=db.products.find(x=>x.id===id),a=prompt('چند عدد وارد شد؟');if(a===null)return false;const b=prompt('قیمت خرید هر عدد:',p.buy_price);if(b===null)return false;const qty=num(a),price=num(b);if(!(qty>0&&price>=0))return alert('عدد درست وارد کنید.')||false;p.qty+=qty;p.buy_price=price;logEntry(p,qty,price);cart=[];save();$('dlg').close()},
+settle:n=>{const left=owed(n),v=prompt('مبلغ دریافتی (مانده: '+money(left)+')',Math.round(left));if(v===null)return false;const a=num(v);if(!(a>0&&a<=Math.round(left)))return alert('مبلغ معتبر نیست.')||false;(db.payments=db.payments||[]).push({id:uid(),invoice_no:n,amount:a,date:new Date().toISOString()});save()},
+cust:n=>{const s=db.sales.filter(x=>(x.customer||'').trim()===n),inv=[...new Set(s.map(x=>x.invoice_no))];show(`<h3>${esc(n)}</h3>${s.map(x=>`<p>${date(x.created_at)}: ${esc(x.product_name)} × ${fa(x.qty)}، ${money(x.total)} (${esc(x.payment_method)})</p>`).join('')}${(db.payments||[]).filter(p=>inv.includes(p.invoice_no)).map(p=>`<p>💵 ${date(p.date)}: دریافت ${money(p.amount)}</p>`).join('')}`);return false}
+});
+const paid=n=>(db.payments||[]).filter(p=>p.invoice_no===n).reduce((a,p)=>a+p.amount,0);
+const owed=n=>{const t=db.sales.filter(s=>s.invoice_no===n&&s.payment_method==='نسیه').reduce((a,s)=>a+s.total,0);return t?Math.max(0,t-paid(n)):0};
+debts=function(){const a=[...new Set(db.sales.filter(s=>s.payment_method==='نسیه').map(s=>s.invoice_no))].filter(n=>owed(n)>=1);return a.length?'<h3>حساب نسیه</h3>'+a.map(n=>`<div class="card row"><span class="grow">${esc(db.sales.find(s=>s.invoice_no===n).customer||n)}<br><small>مانده ${money(owed(n))}، پرداخت‌شده ${money(paid(n))}</small></span><button data-a="settle" data-id="${esc(n)}">دریافت قسط</button></div>`).join(''):''};
+const oldProducts=pages.products[1];
+pages.products[1]=()=>'<button class="p w" data-a="bulk" style="margin-bottom:8px">📷 ورود گروهی از فاکتور</button>'+oldProducts()+'<h3>ورودهای اخیر</h3>'+((db.entries||[]).slice(0,10).map(e=>`<div class="card"><b>${esc(e.name)} × ${fa(e.qty)}</b><br><small>${date(e.date)}، خرید ${money(e.buy_price)}</small></div>`).join('')||empty('هنوز ورودی ثبت نشده.'));
+const oldEdit=edit;
+edit=function(id){oldEdit(id);if(id)$('dlg').insertAdjacentHTML('afterbegin',`<button class="p w" data-a="stockIn" data-id="${esc(id)}">+ ورود کالا</button>`)};
+const oldMore=pages.more[1];
+pages.more[1]=()=>{const m={};db.sales.forEach(s=>{const n=(s.customer||'').trim();if(n){const o=m[n]||(m[n]={t:0,i:new Set()});o.t+=s.total;o.i.add(s.invoice_no)}});return oldMore()+'<h3>مشتریان</h3>'+(Object.entries(m).sort((a,b)=>b[1].t-a[1].t).map(([n,o])=>{const d=[...o.i].reduce((a,i)=>a+owed(i),0);return`<div class="card" data-a="cust" data-id="${esc(n)}"><b>${esc(n)}</b><br><small>${fa(o.i.size)} فاکتور، ${money(o.t)}${d>=1?'، بدهی '+money(d):''}</small></div>`}).join('')||empty('هنوز مشتری ثبت نشده.'))};
 render();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
 </script></body></html>
